@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FastDoc
+GenericName=PDF Görüntüleyici
+Comment=Çok hafif PDF görüntüleyici
+Exec=fastdoc %f
+Icon=fastdoc
+Terminal=false
+Categories=Office;Viewer;Qt;
+MimeType=application/pdf;
+StartupNotify=true

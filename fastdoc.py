@@ -1,5 +1,9 @@
 #!/usr/bin/python3
-"""FastDoc - çok hafif PDF görüntüleyici (GTK3 + Poppler).
+"""FastDoc - çok hafif PDF görüntüleyici (GTK3 + Poppler) - ESKİ PYTHON SÜRÜMÜ.
+
+Asıl uygulama artık C++/Qt sürümüdür (src/). Bu dosya karşılaştırma ve geri
+dönüş için korunur: ./install.sh --python ile kurulabilir. VERSION, eski
+kurulumların --update ile C++ sürümüne geçebilmesi için C++ ile aynı tutulur.
 
 Sürekli kaydırma, açılıp kapanan sayfa listesi (küçük resimler), sayfa numarası
 yazıp gitme ve yakınlaştırma (butonlar, dokunmatik pinch, Ctrl+tekerlek).
@@ -17,7 +21,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Poppler", "0.18")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Poppler  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 RAW_URL = "https://raw.githubusercontent.com/barlasardic/fastdoc/main"
 USAGE = """FastDoc {v} - hafif PDF görüntüleyici
 

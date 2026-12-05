@@ -7,3 +7,7 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+build/
+build-*/
+_CPack_Packages/
+*.deb
