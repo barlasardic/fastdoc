@@ -4,6 +4,8 @@
 
 [English](README.md) | **Türkçe**
 
+[![CI](https://github.com/barlasardic/fastdoc/actions/workflows/ci.yml/badge.svg)](https://github.com/barlasardic/fastdoc/actions/workflows/ci.yml)
+
 Çok hafif PDF görüntüleyici (C++17 + Qt Widgets + Poppler). Pardus ve diğer Debian tabanlı sistemlerdeki akıllı tahtalar ve düşük donanımlı bilgisayarlar için yapıldı.
 
 - Açılıp kapanan sayfa listesiyle **kesintisiz kaydırma**
@@ -89,6 +91,8 @@ cmake --build build -j"$(nproc)"
 sudo apt install ./build/fastdoc_0.3.0_amd64.deb
 ```
 
+Hazır paket: CI her push'ta `.deb` paketini Debian 12'de (Pardus 23 ile aynı paketler) üretir (Actions → `fastdoc-deb` çıktısı); `v0.3.0` gibi etiketlerde paketi GitHub sürümüne ekler.
+
 CPack, bağımlılıkları ikili dosyadan çıkarır (`dpkg-shlibdeps`). Paket `/usr/bin/fastdoc`, menü girişi ve simgeyi kurar. Varsayılan PDF uygulamasını değiştirmez; istenirse her kullanıcı `fastdoc --set-default` çalıştırabilir.
 
 ### Uyumluluk
@@ -100,7 +104,8 @@ CPack, bağımlılıkları ikili dosyadan çıkarır (`dpkg-shlibdeps`). Paket `
 
 - **Doğrulandı:** paket sürümleri resmî Pardus depo indekslerinden alındı (`depo.pardus.org.tr`, `*-deb` dalları, amd64). Pardus 25'teki `t64` kütüphaneleri eski adları `Provides` ile sağlıyor (`libqt6core6`, `libpoppler-qt6-3`). Bu yüzden Pardus 23'te derlenen bir paketin bağımlılıkları Pardus 25'te de karşılanıyor.
 - **Doğrulandı:** Qt 6.10 + poppler-qt6 26.01 ile uyarısız derleniyor; `.deb` paketi CPack ile oluşuyor (Ubuntu 26.04).
-- **Doğrulanmadı:** gerçek bir Pardus/ETAP sisteminde derleme ve çalıştırma, özellikle Qt 6.4 ile derleme, gerçek tahta donanımında dokunmatik pinch ve kinetik kaydırma. Hedef tahtalardaki ETAP sürümü ve kurulu Qt kütüphaneleri bilinmiyor. Tahtalarda yeni bir Qt sürümü olduğunu varsaymayın.
+- **CI ile denetlenir** (çalıştıktan sonra): Debian 12 (Qt 6.4.2, poppler 22.12) ve Debian 13 (Qt 6.8.2, poppler 25.03) üzerinde derleme ve ekransız duman testi; Debian 12 `.deb` paketinin ikisine de kurulması.
+- **Doğrulanmadı:** gerçek bir Pardus/ETAP sisteminde derleme ve çalıştırma, gerçek tahta donanımında dokunmatik pinch ve kinetik kaydırma. Hedef tahtalardaki ETAP sürümü ve kurulu Qt kütüphaneleri bilinmiyor. Tahtalarda yeni bir Qt sürümü olduğunu varsaymayın.
 
 ## Performans
 

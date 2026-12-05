@@ -1,0 +1,132 @@
+# Pardus 23 (Debian 12, Qt 6.4) ve Pardus 25 (Debian 13, Qt 6.8) ile aynı
+# paket sürümlerinde derler, ekransız (offscreen) çalıştırıp dener, .deb
+# paketini Debian 12'de üretip iki sürüme de kurar. v* etiketlerinde .deb
+# paketini GitHub sürümüne ekler.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Derle ve dene (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12 / Pardus 23, Qt 6.4
+            image: debian:bookworm
+            package: true
+          - name: Debian 13 / Pardus 25, Qt 6.8
+            image: debian:trixie
+            package: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bağımlılıkları kur
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config qt6-base-dev libpoppler-qt6-dev dpkg-dev file
+
+      - name: Derle (Release)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DFASTDOC_BENCH=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Komut satırı seçenekleri
+        run: |
+          ./build/fastdoc --version
+          ./build/fastdoc --help
+          rc=0; ./build/fastdoc --bilinmeyen || rc=$?
+          test "$rc" -eq 2
+
+      - name: Ekransız duman testi (açma, sayfa geçişi, zoom, bütün sayfalar)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          timeout 120 ./build/fastdoc-bench tests/sample.pdf | tee bench.txt
+          grep -q '^pages 3$' bench.txt
+          grep -q '^mem_end_kb' bench.txt
+
+      - name: .deb paketi
+        if: matrix.package
+        run: |
+          (cd build && cpack)
+          dpkg-deb -I build/fastdoc_*.deb
+          dpkg-deb -c build/fastdoc_*.deb
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.package
+        with:
+          name: fastdoc-deb
+          path: build/fastdoc_*.deb
+          if-no-files-found: error
+
+  install:
+    # Debian 12'de üretilen paket, iki sürümde de bağımlılıklarıyla kurulabiliyor mu?
+    name: .deb kurulumu (${{ matrix.image }})
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:bookworm, debian:trixie]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fastdoc-deb
+      - name: Kur ve çalıştır
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          apt-get update
+          apt-get install -y ./fastdoc_*.deb
+          fastdoc --version
+          test -f /usr/share/applications/fastdoc.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/fastdoc.svg
+          # 5 sn açık kalmalı (çökmemeli); timeout'un 124 döndürmesi beklenir
+          rc=0; timeout 5 fastdoc tests/sample.pdf || rc=$?
+          test "$rc" -eq 124
+
+  scripts:
+    name: Betikler (shellcheck, Python sözdizimi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -s sh install.sh uninstall.sh
+      - run: python3 -m py_compile fastdoc.py tools/bench_python.py
+
+  release:
+    name: Sürüme .deb ekle
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, install, scripts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Etiket CMake sürümüyle aynı mı
+        run: |
+          v=$(sed -n 's/^project(fastdoc VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "Etiket $GITHUB_REF_NAME, CMake sürümü $v" >&2; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: fastdoc-deb
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: fastdoc_*.deb
