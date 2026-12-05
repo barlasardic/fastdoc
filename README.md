@@ -104,7 +104,7 @@ CPack fills the dependencies from the binary (`dpkg-shlibdeps`). The package ins
 
 - **Verified:** package versions from the official Pardus repository indexes (`depo.pardus.org.tr`, `*-deb` suites, amd64). On Pardus 25 the `t64` libraries `Provide` the old names (`libqt6core6`, `libpoppler-qt6-3`), so a package built on Pardus 23 has satisfiable dependencies on Pardus 25 too.
 - **Verified:** builds without warnings against Qt 6.10 + poppler-qt6 26.01; the `.deb` builds with CPack (Ubuntu 26.04).
-- **Checked by CI** (once it has run): build and an offscreen smoke test on Debian 12 (Qt 6.4.2, poppler 22.12) and Debian 13 (Qt 6.8.2, poppler 25.03), and installing the Debian 12 `.deb` on both.
+- **Verified by CI:** build and an offscreen smoke test on Debian 12 (Qt 6.4.2, poppler 22.12) and Debian 13 (Qt 6.8.2, poppler 25.03), and installing the Debian 12 `.deb` on both.
 - **Not verified:** building or running on an actual Pardus/ETAP system and touch pinch / kinetic touch scrolling on real board hardware. The ETAP release and Qt libraries preinstalled on the target boards are unknown. Do not assume a recent Qt version is on the boards.
 
 ## Performance
