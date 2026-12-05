@@ -1,0 +1,418 @@
+#include "pageview.h"
+
+#include "common.h"
+#include "thumbview.h"
+
+#include <QGestureEvent>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPinchGesture>
+#include <QScrollBar>
+#include <QScroller>
+#include <QStyle>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace fd;
+
+namespace {
+bool near(double a, double b) { return std::fabs(a - b) <= 1e-3 * b; }
+}  // namespace
+
+PageView::PageView(QWidget *parent) : QAbstractScrollArea(parent)
+{
+    setFrameShape(QFrame::NoFrame);
+    setFocusPolicy(Qt::StrongFocus);
+    viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    viewport()->grabGesture(Qt::PinchGesture);
+
+    // Dokunmatik kinetik kaydırma (fare sürüklemesi kaydırmaz, GTK'daki gibi).
+    QScroller::grabGesture(viewport(), QScroller::TouchGesture);
+    QScrollerProperties sp = QScroller::scroller(viewport())->scrollerProperties();
+    const QVariant off = QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff);
+    sp.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, off);
+    sp.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, off);
+    QScroller::scroller(viewport())->setScrollerProperties(sp);
+
+    verticalScrollBar()->setSingleStep(40);
+    horizontalScrollBar()->setSingleStep(40);
+
+    settle_.setSingleShot(true);
+    settle_.setInterval(ZoomSettleMs);
+    connect(&settle_, &QTimer::timeout, this, [this] {
+        viewport()->update();
+        emit needsChanged();
+    });
+    updateBudget();
+}
+
+void PageView::setDocument(const QVector<QSizeF> &sizes)
+{
+    sizes_ = sizes;
+    cache_.clear();
+    zoom_ = 1.0;
+    layout();
+    jump_ = true;
+    updateScrollBars();
+    horizontalScrollBar()->setValue(0);
+    verticalScrollBar()->setValue(0);
+    jump_ = false;
+    setCurrent(0);
+    emit zoomChanged(zoom_);
+    viewport()->update();
+}
+
+void PageView::layout()
+{
+    tops_.resize(sizes_.size());
+    double y = Pad, maxPts = 0;
+    for (int i = 0; i < sizes_.size(); ++i) {
+        tops_[i] = y;
+        y += sizes_[i].height() * zoom_ + Pad;
+        maxPts = std::max(maxPts, sizes_[i].width());
+    }
+    totalH_ = y;
+    maxw_ = maxPts * zoom_;
+}
+
+QSize PageView::contentSize() const
+{
+    if (sizes_.isEmpty())
+        return {0, 0};
+    return {int(maxw_) + 2 * Pad, int(std::ceil(totalH_))};
+}
+
+void PageView::updateScrollBars()
+{
+    const QSize c = contentSize(), v = viewport()->size();
+    horizontalScrollBar()->setRange(0, std::max(0, c.width() - v.width()));
+    horizontalScrollBar()->setPageStep(v.width());
+    verticalScrollBar()->setRange(0, std::max(0, c.height() - v.height()));
+    verticalScrollBar()->setPageStep(v.height());
+}
+
+void PageView::updateBudget()
+{
+    // Önbellek, ekranı birkaç kez dolduracak kadar; tek bir tam sayfa en
+    // fazla bunun üçte biri. Daha büyük sayfalarda yalnızca görünen alan
+    // (ve kenar payı) hazırlanır; dev bitmap üretilmez.
+    const double d = dpr();
+    const qint64 vp = qint64(viewport()->width() * d) * qint64(viewport()->height() * d) * 4;
+    const qint64 budget = std::max(PageCacheMin, 4 * vp);
+    fullMax_ = std::max<qint64>(16 * MiB, budget / 3);
+    cache_.setMaxCost(int(budget / 1024));
+}
+
+double PageView::dpr() const { return viewport()->devicePixelRatioF(); }
+
+QRectF PageView::pageRect(int i) const
+{
+    const int vw = viewport()->width();
+    const double xoff = std::max(0, (vw - int(maxw_) - 2 * Pad) / 2) - horizontalScrollBar()->value();
+    const double w = sizes_[i].width() * zoom_, h = sizes_[i].height() * zoom_;
+    return {std::round(xoff + Pad + (maxw_ - w) / 2), std::round(tops_[i] - verticalScrollBar()->value()), w, h};
+}
+
+int PageView::firstVisible() const
+{
+    const auto it = std::upper_bound(tops_.begin(), tops_.end(), double(verticalScrollBar()->value()));
+    return std::max(0, int(it - tops_.begin()) - 1);
+}
+
+void PageView::gotoPage(int n)
+{
+    if (sizes_.isEmpty())
+        return;
+    n = std::max(0, std::min(n, int(sizes_.size()) - 1));
+    jump_ = true;
+    verticalScrollBar()->setValue(qRound(tops_[n] - Pad));
+    jump_ = false;
+    setCurrent(n);
+}
+
+void PageView::setCurrent(int n)
+{
+    cur_ = n;
+    emit pageChanged(n);
+}
+
+void PageView::updateCurrent()
+{
+    if (sizes_.isEmpty())
+        return;
+    const QScrollBar *vb = verticalScrollBar();
+    const int v = vb->value(), vh = viewport()->height();
+    int n;
+    if (v <= 0)
+        n = 0;
+    else if (v >= vb->maximum() - 1)
+        n = int(sizes_.size()) - 1;
+    else
+        n = std::max(0, int(std::upper_bound(tops_.begin(), tops_.end(), v + vh / 2.0) - tops_.begin()) - 1);
+    if (n != cur_)
+        setCurrent(n);
+}
+
+void PageView::setZoom(double z, QPointF anchor)
+{
+    z = std::max(ZoomMin, std::min(ZoomMax, z));
+    if (sizes_.isEmpty() || std::fabs(z - zoom_) < 1e-6)
+        return;
+    const QSize vp = viewport()->size();
+    const double ax = anchor.x() < 0 ? vp.width() / 2.0 : anchor.x();
+    const double ay = anchor.y() < 0 ? vp.height() / 2.0 : anchor.y();
+    QSize c = contentSize();
+    const double fx = (horizontalScrollBar()->value() + ax - std::max(0, (vp.width() - c.width()) / 2)) / std::max(c.width(), 1);
+    const double fy = (verticalScrollBar()->value() + ay) / std::max(c.height(), 1);
+
+    zoom_ = z;
+    layout();  // önbellek silinmez: eski görüntüler ölçeklenip geçici olarak çizilir
+    c = contentSize();
+    jump_ = true;
+    updateScrollBars();
+    horizontalScrollBar()->setValue(qRound(fx * c.width() + std::max(0, (vp.width() - c.width()) / 2) - ax));
+    verticalScrollBar()->setValue(qRound(fy * c.height() - ay));
+    jump_ = false;
+
+    settle_.start();  // hareket durunca uygun çözünürlükte yeniden hazırla
+    viewport()->update();
+    emit zoomChanged(zoom_);
+    updateCurrent();
+    emit needsChanged();
+}
+
+void PageView::fitWidth()
+{
+    if (sizes_.isEmpty())
+        return;
+    // Dikey çubuğun payını her zaman ayır (genişliğe sığdırınca çubuk çıkacak).
+    const QScrollBar *vb = verticalScrollBar();
+    const int bar = vb->isVisibleTo(this) ? 0 : style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, vb);
+    double maxPts = 0;
+    for (const QSizeF &s : sizes_)
+        maxPts = std::max(maxPts, s.width());
+    setZoom((viewport()->width() - bar - 2 * Pad) / maxPts);
+}
+
+void PageView::scrollLines(int dy) { verticalScrollBar()->setValue(verticalScrollBar()->value() + dy); }
+
+void PageView::scrollScreen() { scrollLines(int(viewport()->height() * 0.9)); }
+
+PageView::Need PageView::need(int i, double s) const
+{
+    const QSize fs(int(std::ceil(sizes_[i].width() * s)), int(std::ceil(sizes_[i].height() * s)));
+    const qint64 bytes = 4LL * fs.width() * fs.height();
+    return {bytes <= fullMax_, bytes, fs};
+}
+
+QRect PageView::visibleDeviceRect(int i, double s) const
+{
+    const QRectF r = pageRect(i);
+    QRectF vis = r.intersected(QRectF(viewport()->rect()));
+    if (vis.isEmpty())
+        return {};
+    vis.translate(-r.topLeft());
+    const double f = s / zoom_;
+    const QRect d = QRectF(vis.x() * f, vis.y() * f, vis.width() * f, vis.height() * f).toAlignedRect();
+    return d & QRect(QPoint(0, 0), need(i, s).fullSize);
+}
+
+QRect PageView::topDeviceRect(int i, double s) const
+{
+    // Henüz görünmeyen sayfanın, ona geçildiğinde görünecek üst kısmı.
+    const QRectF r = pageRect(i);
+    double x0 = std::max(r.left(), 0.0), x1 = std::min(r.right(), double(viewport()->width()));
+    if (x1 <= x0) {
+        x0 = r.left();
+        x1 = r.right();
+    }
+    const double f = s / zoom_;
+    const QRectF vis(x0 - r.left(), 0, x1 - x0, std::min(double(viewport()->height()), r.height()));
+    const QRect d = QRectF(vis.x() * f, vis.y() * f, vis.width() * f, vis.height() * f).toAlignedRect();
+    return d & QRect(QPoint(0, 0), need(i, s).fullSize);
+}
+
+void PageView::want(int i, bool visible, QVector<RenderReq> &now, QVector<RenderReq> &ahead)
+{
+    const double s = targetScale();
+    const Need nd = need(i, s);
+    const Tile *f = tile(i, RenderReq::Full);
+    const Tile *g = tile(i, RenderReq::Region);
+    // Yakınlaştırma sürerken eldeki görüntü (ölçeklenmiş) yeterli.
+    if (visible && settle_.isActive() && (f || g))
+        return;
+    const bool fExact = f && near(f->scale, s);
+    QVector<RenderReq> &list = visible ? now : ahead;
+    const RenderReq::Prio prio = visible ? RenderReq::Visible : RenderReq::Ahead;
+
+    if (nd.full) {
+        if (!fExact)
+            list.append({i, RenderReq::Full, prio, s, {}});
+        return;
+    }
+    if (fExact)
+        return;
+    const QRect vis = visible ? visibleDeviceRect(i, s) : topDeviceRect(i, s);
+    if (vis.isEmpty())
+        return;
+    if (!(g && near(g->scale, s) && g->rect.contains(vis))) {
+        const double d = dpr();
+        const int mx = int(viewport()->width() * d / 8), my = int(viewport()->height() * d / 4);
+        const QRect r = vis.adjusted(-mx, -my, mx, my) & QRect(QPoint(0, 0), nd.fullSize);
+        list.append({i, RenderReq::Region, prio, s, r});
+    }
+    // Kaydırırken boş görünmesin diye bütün sayfanın düşük çözünürlüklü hâli.
+    if (!f)
+        ahead.append({i, RenderReq::Full, RenderReq::Ahead, s * std::sqrt(double(fullMax_) / nd.bytes), {}});
+}
+
+void PageView::collect(QVector<RenderReq> &now, QVector<RenderReq> &ahead)
+{
+    if (sizes_.isEmpty())
+        return;
+    const int v = verticalScrollBar()->value(), vh = viewport()->height(), n = int(sizes_.size());
+    int last = -1;
+    for (int i = firstVisible(); i < n && tops_[i] < v + vh; ++i) {
+        want(i, true, now, ahead);
+        last = i;
+    }
+    // Sonraki sayfa, düşük öncelikle.
+    if (!settle_.isActive() && last + 1 < n)
+        want(last + 1, false, now, ahead);
+}
+
+bool PageView::settled()
+{
+    if (sizes_.isEmpty())
+        return true;
+    if (settle_.isActive())
+        return false;
+    QVector<RenderReq> now, ahead;
+    const int v = verticalScrollBar()->value(), vh = viewport()->height(), n = int(sizes_.size());
+    for (int i = firstVisible(); i < n && tops_[i] < v + vh; ++i)
+        want(i, true, now, ahead);
+    return now.isEmpty();
+}
+
+void PageView::addResult(const RenderReq &req, const QImage &img)
+{
+    if (req.page >= sizes_.size())
+        return;
+    const double s = targetScale();
+    if (const Tile *old = tile(req.page, req.kind)) {
+        // Arada zoom değiştiyse, hedefe daha yakın olan görüntüyü tut.
+        if (std::fabs(std::log(old->scale / s)) + 1e-9 < std::fabs(std::log(req.scale / s)))
+            return;
+    }
+    QImage im = img;
+    im.setDevicePixelRatio(dpr());
+    const int cost = int(std::max<qint64>(1, im.sizeInBytes() / 1024));
+    cache_.insert(key(req.page, req.kind), new Tile{im, req.scale, req.rect}, cost);
+    viewport()->update();
+}
+
+void PageView::paintEvent(QPaintEvent *e)
+{
+    QPainter p(viewport());
+    p.fillRect(e->rect(), pageBg());
+    if (sizes_.isEmpty())
+        return;
+    const double s = targetScale(), d = dpr();
+    // Yakınlaştırma hareketi sürerken hızlı (yumuşatmasız) ölçekleme.
+    p.setRenderHint(QPainter::SmoothPixmapTransform, !settle_.isActive());
+
+    const auto draw = [&](const QRectF &page, const Tile &t) {
+        const double f = zoom_ / t.scale;  // cihaz pikseli (t.scale) -> mantıksal
+        const QRectF dst = t.rect.isNull()
+                               ? page
+                               : QRectF(page.x() + t.rect.x() * f, page.y() + t.rect.y() * f, t.rect.width() * f,
+                                        t.rect.height() * f);
+        if (near(t.scale, s) && t.img.devicePixelRatio() == d)
+            p.drawImage(dst.topLeft(), t.img);  // birebir: doğrudan kopyalama
+        else
+            p.drawImage(dst, t.img);
+    };
+
+    const QRectF clip(e->rect());
+    const int v = verticalScrollBar()->value(), vh = viewport()->height(), n = int(sizes_.size());
+    for (int i = firstVisible(); i < n && tops_[i] < v + vh; ++i) {
+        const QRectF r = pageRect(i);
+        if (!r.intersects(clip))
+            continue;
+        const Tile *f = tile(i, RenderReq::Full);
+        const Tile *g = tile(i, RenderReq::Region);
+        const bool gCovers = g && near(g->scale, s) && g->rect.contains(visibleDeviceRect(i, s));
+        if (f && !gCovers) {
+            draw(r, *f);
+        } else if (!gCovers) {
+            p.fillRect(r, Qt::white);
+            if (const QImage *t = thumbs_ ? thumbs_->cached(i) : nullptr)
+                p.drawImage(r, *t);  // hazırlanırken bulanık önizleme
+        }
+        if (g) {
+            p.save();
+            p.setClipRect(r);
+            draw(r, *g);
+            p.restore();
+        }
+    }
+}
+
+void PageView::resizeEvent(QResizeEvent *e)
+{
+    QAbstractScrollArea::resizeEvent(e);
+    updateBudget();
+    updateScrollBars();
+    updateCurrent();
+    emit needsChanged();
+}
+
+void PageView::scrollContentsBy(int dx, int dy)
+{
+    viewport()->scroll(dx, dy);  // mevcut pikselleri kaydır, yalnızca açılan şeridi çiz
+    if (!jump_)
+        updateCurrent();
+    emit needsChanged();
+}
+
+void PageView::wheelEvent(QWheelEvent *e)
+{
+    if (!(e->modifiers() & Qt::ControlModifier)) {
+        QAbstractScrollArea::wheelEvent(e);
+        return;
+    }
+    const QPointF pos = e->position();
+    wheelAcc_ += e->angleDelta().y();
+    for (; wheelAcc_ >= 120; wheelAcc_ -= 120)
+        setZoom(zoom_ * ZoomStep, pos);
+    for (; wheelAcc_ <= -120; wheelAcc_ += 120)
+        setZoom(zoom_ / ZoomStep, pos);
+    e->accept();
+}
+
+void PageView::keyPressEvent(QKeyEvent *e)
+{
+    e->ignore();  // kısayolları ana pencere işler
+}
+
+bool PageView::viewportEvent(QEvent *e)
+{
+    if (e->type() == QEvent::Gesture) {
+        auto *ge = static_cast<QGestureEvent *>(e);
+        if (auto *pinch = static_cast<QPinchGesture *>(ge->gesture(Qt::PinchGesture))) {
+            if (pinch->state() == Qt::GestureStarted) {
+                pinchBase_ = zoom_;
+                QScroller::scroller(viewport())->stop();
+            }
+            if (pinch->changeFlags() & QPinchGesture::ScaleFactorChanged) {
+                const QPointF c = viewport()->mapFromGlobal(pinch->centerPoint().toPoint());
+                setZoom(pinchBase_ * pinch->totalScaleFactor(), c);
+            }
+            ge->accept(pinch);
+            return true;
+        }
+    }
+    return QAbstractScrollArea::viewportEvent(e);
+}
