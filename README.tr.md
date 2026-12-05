@@ -104,7 +104,7 @@ CPack, bağımlılıkları ikili dosyadan çıkarır (`dpkg-shlibdeps`). Paket `
 
 - **Doğrulandı:** paket sürümleri resmî Pardus depo indekslerinden alındı (`depo.pardus.org.tr`, `*-deb` dalları, amd64). Pardus 25'teki `t64` kütüphaneleri eski adları `Provides` ile sağlıyor (`libqt6core6`, `libpoppler-qt6-3`). Bu yüzden Pardus 23'te derlenen bir paketin bağımlılıkları Pardus 25'te de karşılanıyor.
 - **Doğrulandı:** Qt 6.10 + poppler-qt6 26.01 ile uyarısız derleniyor; `.deb` paketi CPack ile oluşuyor (Ubuntu 26.04).
-- **CI ile denetlenir** (çalıştıktan sonra): Debian 12 (Qt 6.4.2, poppler 22.12) ve Debian 13 (Qt 6.8.2, poppler 25.03) üzerinde derleme ve ekransız duman testi; Debian 12 `.deb` paketinin ikisine de kurulması.
+- **CI ile doğrulandı:** Debian 12 (Qt 6.4.2, poppler 22.12) ve Debian 13 (Qt 6.8.2, poppler 25.03) üzerinde derleme ve ekransız duman testi; Debian 12 `.deb` paketinin ikisine de kurulması.
 - **Doğrulanmadı:** gerçek bir Pardus/ETAP sisteminde derleme ve çalıştırma, gerçek tahta donanımında dokunmatik pinch ve kinetik kaydırma. Hedef tahtalardaki ETAP sürümü ve kurulu Qt kütüphaneleri bilinmiyor. Tahtalarda yeni bir Qt sürümü olduğunu varsaymayın.
 
 ## Performans
