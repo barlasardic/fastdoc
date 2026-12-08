@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QColor>
+#include <QScroller>
+#include <QWidget>
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -25,6 +27,23 @@ inline void tuneMalloc()
     mallopt(M_MMAP_THRESHOLD, 512 * 1024);
     mallopt(M_ARENA_MAX, 2);
 #endif
+}
+
+// Dokunmatik ekranda parmakla sürükleyerek kaydırma. Parmak kalkınca kaydırma
+// durur: Qt'nin kinetik "fırlatma"sı kapalı (akıllı tahtada bırakırken oluşan
+// küçük titreme bile fırlatma sayılıp sayfa kaymaya devam ediyordu).
+// Fare sürüklemesi kaydırmaz. Kenarda esneme yok.
+inline void setupTouchScroll(QWidget *viewport)
+{
+    QScroller::grabGesture(viewport, QScroller::TouchGesture);
+    QScroller *sc = QScroller::scroller(viewport);
+    QScrollerProperties sp = sc->scrollerProperties();
+    const QVariant off = QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff);
+    sp.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, off);
+    sp.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, off);
+    sp.setScrollMetric(QScrollerProperties::MaximumVelocity, 0.0);
+    sp.setScrollMetric(QScrollerProperties::MinimumVelocity, 1000.0);  // hiçbir bırakış fırlatma sayılmaz
+    sc->setScrollerProperties(sp);
 }
 
 inline QColor pageBg() { return QColor(209, 209, 214); }
