@@ -21,7 +21,7 @@ ThumbView::ThumbView(QWidget *parent) : QAbstractScrollArea(parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setFixedWidth(ThumbW + 2 * Pad + style()->pixelMetric(QStyle::PM_ScrollBarExtent));
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
-    QScroller::grabGesture(viewport(), QScroller::TouchGesture);
+    setupTouchScroll(viewport());
     verticalScrollBar()->setSingleStep(40);
     cache_.setMaxCost(int(ThumbCache / 1024));
 }

@@ -28,13 +28,7 @@ PageView::PageView(QWidget *parent) : QAbstractScrollArea(parent)
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
     viewport()->grabGesture(Qt::PinchGesture);
 
-    // Dokunmatik kinetik kaydırma (fare sürüklemesi kaydırmaz, GTK'daki gibi).
-    QScroller::grabGesture(viewport(), QScroller::TouchGesture);
-    QScrollerProperties sp = QScroller::scroller(viewport())->scrollerProperties();
-    const QVariant off = QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff);
-    sp.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, off);
-    sp.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, off);
-    QScroller::scroller(viewport())->setScrollerProperties(sp);
+    setupTouchScroll(viewport());
 
     verticalScrollBar()->setSingleStep(40);
     horizontalScrollBar()->setSingleStep(40);
