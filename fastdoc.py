@@ -21,7 +21,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Poppler", "0.18")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Poppler  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 RAW_URL = "https://raw.githubusercontent.com/barlasardic/fastdoc/main"
 USAGE = """FastDoc {v} - hafif PDF görüntüleyici
 

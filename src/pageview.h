@@ -24,6 +24,10 @@ public:
     double zoom() const { return zoom_; }
 
     void gotoPage(int n);
+    // Ekranın üst kenarının geçerli sayfanın başına uzaklığı, sayfa yüksekliğinin
+    // on binde biri olarak: zoom ve pencere boyutundan bağımsız (eksi olabilir).
+    int pageOffset() const;
+    void restore(int page, int offset);
     void setZoom(double z, QPointF anchor = QPointF(-1, -1));
     void fitWidth();
     void scrollLines(int dy);

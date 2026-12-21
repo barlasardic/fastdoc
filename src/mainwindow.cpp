@@ -5,15 +5,19 @@
 #include "thumbview.h"
 
 #include <QAction>
+#include <QCloseEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
-#include <QHBoxLayout>
+#include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QScrollBar>
+#include <QSettings>
 #include <QStyle>
 #include <QToolBar>
 #include <QToolButton>
@@ -49,10 +53,15 @@ QAction *addButton(QToolBar *bar, const QIcon &icon, const QString &text, const 
     return a;
 }
 
+// Kalınan yerler: en yeni başta, her öğe "sayfa konum yol".
+const QString RecentKey = QStringLiteral("recent");
+
+bool isEntryFor(const QString &entry, const QString &path) { return entry.section(QLatin1Char(' '), 2) == path; }
+
 }  // namespace
 
-MainWindow::MainWindow()
-    : renderer_(new Renderer(this)), view_(new PageView), thumbs_(new ThumbView)
+MainWindow::MainWindow(const QString &stateFile)
+    : renderer_(new Renderer(this)), view_(new PageView), thumbs_(new ThumbView), stateFile_(stateFile)
 {
     setWindowTitle(QStringLiteral("FastDoc"));
     resize(1000, 700);
@@ -102,16 +111,17 @@ MainWindow::MainWindow()
 
     // --- gövde: sol sayfa listesi + sayfa alanı ---
     auto *central = new QWidget;
-    auto *lay = new QHBoxLayout(central);
+    auto *lay = new QGridLayout(central);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
     auto *sep = new QFrame;
     sep->setFrameShape(QFrame::VLine);
     sep->setFrameShadow(QFrame::Plain);
     sep->setStyleSheet(QStringLiteral("color: #c8c8cc"));
-    lay->addWidget(thumbs_);
-    lay->addWidget(sep);
-    lay->addWidget(view_, 1);
+    lay->addWidget(thumbs_, 0, 0);
+    lay->addWidget(sep, 0, 1);
+    lay->addWidget(view_, 0, 2);
+    lay->setColumnStretch(2, 1);
     setCentralWidget(central);
     view_->setThumbSource(thumbs_);
     view_->setFocus();
@@ -119,6 +129,9 @@ MainWindow::MainWindow()
     reqTimer_.setSingleShot(true);
     reqTimer_.setInterval(0);
     connect(&reqTimer_, &QTimer::timeout, this, &MainWindow::sendRequests);
+    saveTimer_.setSingleShot(true);
+    saveTimer_.setInterval(SaveDelayMs);
+    connect(&saveTimer_, &QTimer::timeout, this, &MainWindow::savePosition);
 
     connect(sideAct_, &QAction::toggled, this, [this, sep](bool on) {
         thumbs_->setVisible(on);
@@ -187,15 +200,23 @@ void MainWindow::onOpened(int id, const QVector<QSizeF> &sizes)
 {
     if (id != pendingId_)
         return;  // bu arada başka bir dosya istendi
+    savePosition();  // önceki belgede kalınan yer
     pendingId_ = 0;
     shownId_ = id;
+    shownPath_ = pendingPath_;
+    if (recent_) {
+        recent_->hide();
+        recent_->deleteLater();
+        recent_ = nullptr;
+        view_->setFocus();
+    }
     setWindowTitle(QFileInfo(pendingPath_).fileName());
     view_->setDocument(sizes);
     thumbs_->setDocument(sizes);
     totalLabel_->setText(QStringLiteral("/ %1").arg(sizes.size()));
     view_->fitWidth();
-    view_->gotoPage(0);
-    sendRequests();  // ilk sayfayı beklemeden iste
+    restorePosition();
+    sendRequests();  // görünen sayfayı beklemeden iste
 }
 
 void MainWindow::onPage(int n)
@@ -206,6 +227,105 @@ void MainWindow::onPage(int n)
     prevAct_->setEnabled(total > 0 && n > 0);
     nextAct_->setEnabled(total > 0 && n < total - 1);
     thumbs_->setCurrent(n);
+    if (!shownPath_.isEmpty())
+        saveTimer_.start();
+}
+
+void MainWindow::savePosition()
+{
+    saveTimer_.stop();
+    if (stateFile_.isEmpty() || shownPath_.isEmpty())
+        return;
+    // Dosya yalnızca burada ve açılışta okunur; liste bellekte tutulmaz.
+    QSettings s(stateFile_, QSettings::IniFormat);
+    const QStringList old = readRecent();
+    QStringList list{QStringLiteral("%1 %2 ").arg(view_->current()).arg(view_->pageOffset()) + shownPath_};
+    for (const QString &entry : old)
+        if (list.size() < RecentMax && !isEntryFor(entry, shownPath_))
+            list.append(entry);
+    if (list != old)
+        s.setValue(RecentKey, list);
+}
+
+void MainWindow::restorePosition()
+{
+    int page = 0, offset = 0;
+    const QStringList entries = readRecent();
+    for (const QString &entry : entries) {
+        if (isEntryFor(entry, shownPath_)) {
+            page = entry.section(QLatin1Char(' '), 0, 0).toInt();
+            offset = entry.section(QLatin1Char(' '), 1, 1).toInt();
+            break;
+        }
+    }
+    view_->restore(page, offset);
+}
+
+QStringList MainWindow::readRecent() const
+{
+    if (stateFile_.isEmpty())
+        return {};
+    return QSettings(stateFile_, QSettings::IniFormat).value(RecentKey).toStringList();
+}
+
+void MainWindow::showRecent()
+{
+    auto *list = new QListWidget;
+    const QStringList entries = readRecent();
+    for (const QString &entry : entries) {
+        const QString path = entry.section(QLatin1Char(' '), 2);
+        const QFileInfo fi(path);
+        if (path.isEmpty() || !fi.isFile())
+            continue;  // silinmiş ya da takılı olmayan bellekte
+        QString dir = fi.absolutePath();
+        if (dir == QDir::homePath() || dir.startsWith(QDir::homePath() + QLatin1Char('/')))
+            dir.replace(0, QDir::homePath().size(), QLatin1Char('~'));
+        auto *item = new QListWidgetItem(fi.fileName() + QLatin1Char('\n') + dir, list);
+        item->setData(Qt::UserRole, path);
+    }
+    if (!list->count()) {
+        delete list;
+        return;
+    }
+    auto *title = new QListWidgetItem(QStringLiteral("Son açılanlar"));
+    title->setFlags(Qt::NoItemFlags);
+    list->insertItem(0, title);
+
+    QFont font = list->font();
+    font.setPointSizeF(font.pointSizeF() * 1.2);  // parmakla seçilecek kadar büyük satırlar
+    list->setFont(font);
+    list->setSpacing(6);
+    list->setFrameShape(QFrame::NoFrame);
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setupTouchScroll(list->viewport());
+
+    // Sayfa alanının üstüne serilir; alttaki görünüm gerçek boyutunu korur.
+    static_cast<QGridLayout *>(centralWidget()->layout())->addWidget(list, 0, 0, 1, 3);
+    list->raise();
+    list->setFocus();
+    recent_ = list;
+
+    // Parmakla kaydırma, bırakıldığı satırı açmasın.
+    connect(list, &QListWidget::itemPressed, this,
+            [list] { list->setProperty("pressedAt", list->verticalScrollBar()->value()); });
+    connect(list, &QListWidget::itemClicked, this, [this, list](const QListWidgetItem *item) {
+        if (qAbs(list->verticalScrollBar()->value() - list->property("pressedAt").toInt()) <= 12)
+            openRecent(item);
+    });
+}
+
+void MainWindow::openRecent(const QListWidgetItem *item)
+{
+    const QString path = item ? item->data(Qt::UserRole).toString() : QString();
+    if (!path.isEmpty())
+        openFile(path);
+}
+
+void MainWindow::closeEvent(QCloseEvent *e)
+{
+    savePosition();
+    QMainWindow::closeEvent(e);
 }
 
 void MainWindow::scheduleRequests()
@@ -239,6 +359,8 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
     const int cur = view_->current();
     if ((e->modifiers() & Qt::ControlModifier) && k == Qt::Key_O)
         openDialog();
+    else if (recent_ && (k == Qt::Key_Return || k == Qt::Key_Enter))
+        openRecent(recent_->currentItem());
     else if (k == Qt::Key_F9)
         sideAct_->toggle();
     else if (k == Qt::Key_Plus || k == Qt::Key_Equal)
