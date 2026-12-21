@@ -11,6 +11,8 @@ A very lightweight PDF viewer (C++17 + Qt Widgets + Poppler), built for smart bo
 - **Continuous scrolling** with a collapsible page thumbnail sidebar
 - **Zoom** with buttons, touch pinch, or Ctrl+wheel
 - **Jump to page** by typing a page number
+- **Continues where you left off**: a PDF reopens at the spot where you closed it (last 50 files, stored only on this computer in `~/.local/share/fastdoc/recent.ini`)
+- **Recent files**: started without a file, it lists the PDFs you opened last; tap one to open it
 - Pages are prepared on a background thread: **the window never freezes**, the next page is ready before you turn to it
 - Works fully offline, **0% CPU when idle**
 
@@ -87,11 +89,11 @@ For installing on many boards (school IT, ETAP), build a `.deb` **on the oldest 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
-(cd build && cpack)                       # -> build/fastdoc_0.3.0_amd64.deb
-sudo apt install ./build/fastdoc_0.3.0_amd64.deb
+(cd build && cpack)                       # -> build/fastdoc_0.4.0_amd64.deb
+sudo apt install ./build/fastdoc_0.4.0_amd64.deb
 ```
 
-Ready-made packages: CI builds the `.deb` on Debian 12 (same packages as Pardus 23) for every push (Actions → artifact `fastdoc-deb`), and attaches it to the GitHub release for tags like `v0.3.0`.
+Ready-made packages: CI builds the `.deb` on Debian 12 (same packages as Pardus 23) for every push (Actions → artifact `fastdoc-deb`), and attaches it to the GitHub release for tags like `v0.4.0`.
 
 CPack fills the dependencies from the binary (`dpkg-shlibdeps`). The package installs `/usr/bin/fastdoc`, the menu entry and the icon. It does not change the default PDF viewer; run `fastdoc --set-default` per user if wanted.
 

@@ -11,6 +11,8 @@
 - Açılıp kapanan sayfa listesiyle **kesintisiz kaydırma**
 - Butonlar, dokunmatik pinch ya da Ctrl+tekerlek ile **yakınlaştırma**
 - Sayfa numarası yazarak **sayfaya gitme**
+- **Kaldığı yerden devam**: PDF, en son kapatıldığı yerden açılır (son 50 dosya; yalnızca bu bilgisayarda, `~/.local/share/fastdoc/recent.ini` içinde tutulur)
+- **Son açılanlar**: dosyasız açıldığında son açtığınız PDF'leri listeler; dokununca açılır
 - Sayfalar arka planda hazırlanır: **pencere donmaz**, sonraki sayfa siz geçmeden hazır olur
 - Tamamen çevrimdışı çalışır, **boştayken CPU kullanmaz**
 
@@ -87,11 +89,11 @@ Gereksinimler: CMake ≥ 3.13, C++17 derleyici, Qt ≥ 6.4 (Widgets), poppler-qt
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
-(cd build && cpack)                       # -> build/fastdoc_0.3.0_amd64.deb
-sudo apt install ./build/fastdoc_0.3.0_amd64.deb
+(cd build && cpack)                       # -> build/fastdoc_0.4.0_amd64.deb
+sudo apt install ./build/fastdoc_0.4.0_amd64.deb
 ```
 
-Hazır paket: CI her push'ta `.deb` paketini Debian 12'de (Pardus 23 ile aynı paketler) üretir (Actions → `fastdoc-deb` çıktısı); `v0.3.0` gibi etiketlerde paketi GitHub sürümüne ekler.
+Hazır paket: CI her push'ta `.deb` paketini Debian 12'de (Pardus 23 ile aynı paketler) üretir (Actions → `fastdoc-deb` çıktısı); `v0.4.0` gibi etiketlerde paketi GitHub sürümüne ekler.
 
 CPack, bağımlılıkları ikili dosyadan çıkarır (`dpkg-shlibdeps`). Paket `/usr/bin/fastdoc`, menü girişi ve simgeyi kurar. Varsayılan PDF uygulamasını değiştirmez; istenirse her kullanıcı `fastdoc --set-default` çalıştırabilir.
 

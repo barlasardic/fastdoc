@@ -8,6 +8,8 @@
 class QAction;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
 class PageView;
 class ThumbView;
 
@@ -15,14 +17,18 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    MainWindow();
+    // stateFile: belgelerde kalınan yerin tutulduğu dosya; boşsa hiçbir şey hatırlanmaz.
+    explicit MainWindow(const QString &stateFile = {});
 
     void openFile(const QString &path);
+    // Belgesiz açılışta son açılan PDF'lerin listesi; belge açılınca silinir.
+    void showRecent();
     PageView *view() const { return view_; }
     Renderer *renderer() const { return renderer_; }
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
+    void closeEvent(QCloseEvent *e) override;
 
 private:
     void openDialog();
@@ -31,14 +37,19 @@ private:
     void scheduleRequests();
     void sendRequests();
     void zoomBy(double f);
+    void savePosition();
+    void restorePosition();
+    QStringList readRecent() const;
+    void openRecent(const QListWidgetItem *item);
 
     Renderer *renderer_;
     PageView *view_;
     ThumbView *thumbs_;
+    QListWidget *recent_ = nullptr;
     QAction *sideAct_, *prevAct_, *nextAct_;
     QLineEdit *pageEntry_;
     QLabel *totalLabel_, *zoomLabel_;
-    QTimer reqTimer_;
-    QString pendingPath_;
+    QTimer reqTimer_, saveTimer_;
+    QString stateFile_, pendingPath_, shownPath_;
     int pendingId_ = 0, shownId_ = 0, nextId_ = 0;
 };

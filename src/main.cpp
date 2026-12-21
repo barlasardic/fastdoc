@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTemporaryFile>
 
@@ -142,10 +143,13 @@ int main(int argc, char **argv)
     QApplication::setDesktopFileName(QStringLiteral("fastdoc"));
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("fastdoc")));
 
-    MainWindow win;
+    MainWindow win(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                   + QStringLiteral("/fastdoc/recent.ini"));
     const QStringList args = QApplication::arguments();
     if (args.size() > 1)
         win.openFile(args.at(1));  // pencere açılırken belge arka planda yüklenir
+    else
+        win.showRecent();
     win.show();
     return app.exec();
 }

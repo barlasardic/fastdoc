@@ -126,6 +126,23 @@ void PageView::gotoPage(int n)
     setCurrent(n);
 }
 
+int PageView::pageOffset() const
+{
+    if (sizes_.isEmpty())
+        return 0;
+    return qRound((verticalScrollBar()->value() - (tops_[cur_] - Pad)) * 10000 / (sizes_[cur_].height() * zoom_));
+}
+
+void PageView::restore(int page, int offset)
+{
+    gotoPage(page);  // dosya kısaldıysa son sayfaya sınırlar
+    if (sizes_.isEmpty() || cur_ != page)
+        return;
+    jump_ = true;
+    verticalScrollBar()->setValue(qRound(tops_[cur_] - Pad + offset / 10000.0 * sizes_[cur_].height() * zoom_));
+    jump_ = false;
+}
+
 void PageView::setCurrent(int n)
 {
     cur_ = n;
