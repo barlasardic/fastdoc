@@ -13,12 +13,14 @@
 - Sayfa numarası yazarak **sayfaya gitme**
 - **Kaldığı yerden devam**: PDF, en son kapatıldığı yerden açılır (son 50 dosya; yalnızca bu bilgisayarda, `~/.local/share/fastdoc/recent.ini` içinde tutulur)
 - **Son açılanlar**: dosyasız açıldığında son açtığınız PDF'leri listeler; dokununca açılır
+- **Kalem ve silgi**: sayfanın üstüne siyah kalemle yazılır (çizimler kaydedilmez, PDF değişmez)
+- **İçindekiler bağlantıları**: PDF'in içindeki bağlantılara dokununca o bölüme gider
 - Sayfalar arka planda hazırlanır: **pencere donmaz**, sonraki sayfa siz geçmeden hazır olur
 - Tamamen çevrimdışı çalışır, **boştayken CPU kullanmaz**
 
 ## Neden
 
-Pardus'lu akıllı tahtada denediğimiz her PDF okuyucu, hafif olduğu söylenenler bile, kasıyordu. FastDoc bunu çözmek için var: bir tahtanın ihtiyacı olanı (okuma, kaydırma, yakınlaştırma, sayfaya gitme) yapar, fazlasını yapmaz.
+Pardus'lu akıllı tahtada denediğimiz her PDF okuyucu, hafif olduğu söylenenler bile, kasıyordu. FastDoc bunu çözmek için var: bir tahtanın ihtiyacı olanı (okuma, kaydırma, yakınlaştırma, sayfaya gitme, üstüne yazma) yapar, fazlasını yapmaz.
 
 ## Kurulum
 
@@ -65,6 +67,8 @@ curl -fsSL https://raw.githubusercontent.com/barlasardic/fastdoc/main/uninstall.
 | Sayfaya git | Kutuya numara yaz + Enter, ok butonları, `PgUp`/`PgDn`, `←`/`→`, `Home`/`End` |
 | Yakınlaştır / uzaklaştır | `+` / `-` butonları, `+` `-` tuşları, Ctrl+tekerlek, dokunmatik pinch |
 | Genişliğe sığdır | Buton veya `0` |
+| Bölüme git | İçindekilerdeki satıra dokun (PDF'te bağlantı varsa; web adresleri açılmaz) |
+| Kalem / silgi | Butonlar veya `K` / `S`; bırakmak için yeniden bas ya da `Esc`. Açıkken parmak kaydırmaz, yazar. Silgi, değdiği çizgiyi bütünüyle siler |
 | Aç | Buton veya Ctrl+O |
 
 ## Derleme (Release)

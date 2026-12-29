@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(FASTDOC_BENCH "Ölçüm aracını (fastdoc-bench) da derle" OFF)
+option(FASTDOC_TESTS "Etkileşim testini (fastdoc-test) de derle" OFF)
 
 # Qt 6.4: Pardus 23'teki sürüm (6.4.2). poppler-qt6: Pardus 23'te 22.12.
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
@@ -35,6 +36,13 @@ target_link_libraries(fastdoc PRIVATE fastdoc_core Threads::Threads)
 if(FASTDOC_BENCH)
   add_executable(fastdoc-bench tools/bench.cpp)
   target_link_libraries(fastdoc-bench PRIVATE fastdoc_core Threads::Threads)
+endif()
+
+if(FASTDOC_TESTS)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+  add_executable(fastdoc-test tests/interaction.cpp)
+  target_link_libraries(fastdoc-test PRIVATE fastdoc_core Qt6::Test Threads::Threads)
+  target_compile_definitions(fastdoc-test PRIVATE TEST_DIR="${CMAKE_SOURCE_DIR}/tests")
 endif()
 
 # --- kurulum ve .deb paketi ---

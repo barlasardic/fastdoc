@@ -7,6 +7,7 @@
 
 #include <QAbstractScrollArea>
 #include <QCache>
+#include <QHash>
 #include <QTimer>
 
 class ThumbView;
@@ -15,6 +16,8 @@ class PageView : public QAbstractScrollArea
 {
     Q_OBJECT
 public:
+    enum Tool { NoTool, Pen, Eraser };
+
     explicit PageView(QWidget *parent = nullptr);
 
     void setDocument(const QVector<QSizeF> &sizes);
@@ -32,10 +35,14 @@ public:
     void fitWidth();
     void scrollLines(int dy);
     void scrollScreen();
+    // Kalem/silgi seçiliyken tek parmak kaydırmaz, çizer ya da siler.
+    // Çizimler yalnızca bellektedir; PDF dosyası değişmez.
+    void setTool(Tool t);
 
     // Görünen sayfalar için gerekenler 'now'a, önceden hazırlanacaklar 'ahead'e eklenir.
     void collect(QVector<RenderReq> &now, QVector<RenderReq> &ahead);
     void addResult(const RenderReq &req, const QImage &img);
+    void addLinks(int page, const QVector<PageLink> &links) { links_.insert(page, links); }
     // Görünen bütün sayfalar doğru çözünürlükte hazır mı? (ölçüm için)
     bool settled();
 
@@ -49,6 +56,9 @@ protected:
     void resizeEvent(QResizeEvent *e) override;
     void scrollContentsBy(int dx, int dy) override;
     void wheelEvent(QWheelEvent *e) override;
+    void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
     bool viewportEvent(QEvent *e) override;
 
@@ -64,6 +74,11 @@ private:
         QSize fullSize;  // tam sayfa cihaz pikseli
     };
 
+    struct Stroke {
+        QVector<QPointF> pts;  // PDF noktası: zoom'dan bağımsız
+        QRectF box;            // kalem kalınlığı dahil
+    };
+
     void layout();
     void updateScrollBars();
     void updateCurrent();
@@ -72,6 +87,12 @@ private:
     QSize contentSize() const;
     QRectF pageRect(int i) const;  // viewport koordinatı (mantıksal)
     int firstVisible() const;
+    int pageAt(QPointF pos) const;  // viewport konumundaki sayfa; yoksa -1
+    const PageLink *linkAt(QPointF pos) const;
+    void addInk(QPointF pos);
+    void eraseTo(QPointF pos);
+    void dropStroke(int page, int index);
+    void paintInk(QPainter &p, int i, const QRectF &page, const QRectF &clip) const;
     double dpr() const;
     double targetScale() const { return zoom_ * dpr(); }
     Need need(int i, double s) const;
@@ -92,4 +113,10 @@ private:
     double pinchBase_ = 1.0;
     int wheelAcc_ = 0;
     const ThumbView *thumbs_ = nullptr;
+    QHash<int, QVector<PageLink>> links_;
+    QHash<int, QVector<Stroke>> ink_;
+    Tool tool_ = NoTool;
+    int inkPage_ = -1;      // süren çizginin sayfası
+    bool pressed_ = false;  // tıklama ya da silme sürüyor
+    QPointF pressPos_;      // tıklamanın başı; silgide son konum
 };

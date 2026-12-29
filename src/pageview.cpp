@@ -4,6 +4,8 @@
 #include "thumbview.h"
 
 #include <QGestureEvent>
+#include <QLineF>
+#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPinchGesture>
@@ -19,6 +21,15 @@ using namespace fd;
 
 namespace {
 bool near(double a, double b) { return std::fabs(a - b) <= 1e-3 * b; }
+
+// p noktasının a-b doğru parçasına uzaklığı
+double segmentDist(QPointF p, QPointF a, QPointF b)
+{
+    const QPointF d = b - a;
+    const double len2 = QPointF::dotProduct(d, d);
+    const double t = len2 > 0 ? qBound(0.0, QPointF::dotProduct(p - a, d) / len2, 1.0) : 0.0;
+    return QLineF(p, a + t * d).length();
+}
 }  // namespace
 
 PageView::PageView(QWidget *parent) : QAbstractScrollArea(parent)
@@ -27,6 +38,7 @@ PageView::PageView(QWidget *parent) : QAbstractScrollArea(parent)
     setFocusPolicy(Qt::StrongFocus);
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
     viewport()->grabGesture(Qt::PinchGesture);
+    viewport()->setMouseTracking(true);  // bağlantı üstünde el imleci
 
     setupTouchScroll(viewport());
 
@@ -46,6 +58,10 @@ void PageView::setDocument(const QVector<QSizeF> &sizes)
 {
     sizes_ = sizes;
     cache_.clear();
+    links_.clear();
+    ink_.clear();
+    inkPage_ = -1;
+    pressed_ = false;
     zoom_ = 1.0;
     layout();
     jump_ = true;
@@ -368,6 +384,179 @@ void PageView::paintEvent(QPaintEvent *e)
             draw(r, *g);
             p.restore();
         }
+        paintInk(p, i, r, clip);
+    }
+}
+
+void PageView::paintInk(QPainter &p, int i, const QRectF &page, const QRectF &clip) const
+{
+    const auto it = ink_.constFind(i);
+    if (it == ink_.constEnd())
+        return;
+    p.save();
+    p.setClipRect(page);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(Qt::black, PenWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.translate(page.topLeft());
+    p.scale(zoom_, zoom_);
+    const QRectF visible((clip.topLeft() - page.topLeft()) / zoom_, clip.size() / zoom_);
+    for (const Stroke &s : *it) {
+        if (!s.box.intersects(visible))
+            continue;
+        if (s.pts.size() == 1)
+            p.drawPoint(s.pts.first());
+        else
+            p.drawPolyline(s.pts.constData(), int(s.pts.size()));
+    }
+    p.restore();
+}
+
+int PageView::pageAt(QPointF pos) const
+{
+    const int vh = viewport()->height(), v = verticalScrollBar()->value(), n = int(sizes_.size());
+    for (int i = firstVisible(); i < n && tops_[i] < v + vh; ++i)
+        if (pageRect(i).contains(pos))
+            return i;
+    return -1;
+}
+
+const PageLink *PageView::linkAt(QPointF pos) const
+{
+    const int i = pageAt(pos);
+    const auto it = links_.constFind(i);
+    if (i < 0 || it == links_.constEnd())
+        return nullptr;
+    // Parmak küçük bir numarayı tam tutturamayabilir: en yakın bağlantı.
+    const QRectF r = pageRect(i);
+    const PageLink *best = nullptr;
+    double bestDist = LinkSlop;
+    for (const PageLink &l : *it) {
+        const QRectF a(r.x() + l.area.x() * r.width(), r.y() + l.area.y() * r.height(), l.area.width() * r.width(),
+                       l.area.height() * r.height());
+        const QPointF q(qBound(a.left(), pos.x(), a.right()), qBound(a.top(), pos.y(), a.bottom()));
+        const double d = QLineF(pos, q).length();
+        if (d < bestDist) {
+            bestDist = d;
+            best = &l;
+        }
+    }
+    return best;
+}
+
+void PageView::setTool(Tool t)
+{
+    if (t == tool_)
+        return;
+    if (t == NoTool)
+        setupTouchScroll(viewport());
+    else if (tool_ == NoTool)
+        QScroller::ungrabGesture(viewport());
+    tool_ = t;
+    inkPage_ = -1;
+    pressed_ = false;
+    viewport()->setCursor(t == NoTool ? Qt::ArrowCursor : Qt::CrossCursor);
+}
+
+void PageView::addInk(QPointF pos)
+{
+    const QRectF r = pageRect(inkPage_);
+    Stroke &s = ink_[inkPage_].last();
+    const QPointF pt = (pos - r.topLeft()) / zoom_;
+    const QPointF from = s.pts.isEmpty() ? pt : s.pts.last();
+    if (!s.pts.isEmpty() && QLineF(from, pt).length() * zoom_ < 1)
+        return;
+    s.pts.append(pt);
+    const QRectF seg = QRectF(from, pt).normalized().adjusted(-PenWidth, -PenWidth, PenWidth, PenWidth);
+    s.box |= seg;
+    // Yalnızca yeni parçanın çevresini çiz.
+    viewport()->update(QRectF(r.topLeft() + seg.topLeft() * zoom_, seg.size() * zoom_).toAlignedRect().adjusted(-1, -1, 1, 1));
+}
+
+void PageView::dropStroke(int page, int index)
+{
+    const QRectF r = pageRect(page);
+    QVector<Stroke> &list = ink_[page];
+    const QRectF box = list[index].box;
+    list.removeAt(index);
+    if (list.isEmpty())
+        ink_.remove(page);
+    viewport()->update(QRectF(r.topLeft() + box.topLeft() * zoom_, box.size() * zoom_).toAlignedRect().adjusted(-1, -1, 1, 1));
+}
+
+void PageView::eraseTo(QPointF pos)
+{
+    // Hızlı harekette arada kalan çizgiler atlanmasın diye yol boyunca ilerle.
+    const QLineF path(pressPos_, pos);
+    const int steps = std::max(1, int(std::ceil(path.length() / EraserRadius)));
+    const double reach = EraserRadius / zoom_ + PenWidth / 2;
+    for (int k = 1; k <= steps; ++k) {
+        const QPointF at = path.pointAt(double(k) / steps);
+        const int page = pageAt(at);
+        const QVector<Stroke> list = ink_.value(page);  // paylaşımlı kopya: silerken geçerli kalır
+        if (list.isEmpty())
+            continue;
+        const QPointF pt = (at - pageRect(page).topLeft()) / zoom_;
+        for (int i = int(list.size()) - 1; i >= 0; --i) {
+            const Stroke &s = list[i];
+            if (!s.box.adjusted(-reach, -reach, reach, reach).contains(pt))
+                continue;
+            bool hit = false;
+            for (int j = 0; j < s.pts.size() && !hit; ++j)
+                hit = segmentDist(pt, s.pts[std::max(0, j - 1)], s.pts[j]) <= reach;
+            if (hit)
+                dropStroke(page, i);
+        }
+    }
+    pressPos_ = pos;
+}
+
+void PageView::mousePressEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton || sizes_.isEmpty())
+        return;
+    const QPointF pos = e->position();
+    pressPos_ = pos;
+    if (tool_ == Pen) {
+        inkPage_ = pageAt(pos);
+        if (inkPage_ >= 0) {
+            ink_[inkPage_].append(Stroke());
+            addInk(pos);
+        }
+        return;
+    }
+    pressed_ = true;
+    if (tool_ == Eraser)
+        eraseTo(pos);
+}
+
+void PageView::mouseMoveEvent(QMouseEvent *e)
+{
+    const QPointF pos = e->position();
+    if (tool_ == Pen) {
+        if (inkPage_ >= 0)
+            addInk(pos);
+    } else if (tool_ == Eraser) {
+        if (pressed_)
+            eraseTo(pos);
+    } else {
+        if (pressed_ && (pos - pressPos_).manhattanLength() > TapSlop)
+            pressed_ = false;  // kaydırma ya da sürükleme
+        viewport()->setCursor(linkAt(pos) ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    }
+}
+
+void PageView::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton)
+        return;
+    const bool tap = pressed_ && tool_ == NoTool && (e->position() - pressPos_).manhattanLength() <= TapSlop;
+    pressed_ = false;
+    inkPage_ = -1;
+    if (!tap)
+        return;
+    if (const PageLink *l = linkAt(e->position())) {
+        viewport()->setCursor(Qt::ArrowCursor);
+        restore(l->page, qRound(l->top * 10000));
     }
 }
 
@@ -416,6 +605,11 @@ bool PageView::viewportEvent(QEvent *e)
             if (pinch->state() == Qt::GestureStarted) {
                 pinchBase_ = zoom_;
                 QScroller::scroller(viewport())->stop();
+                // İlk parmak çizmeye başlamış olabilir: iki parmak yakınlaştırmadır.
+                pressed_ = false;
+                if (inkPage_ >= 0)
+                    dropStroke(inkPage_, int(ink_[inkPage_].size()) - 1);
+                inkPage_ = -1;
             }
             if (pinch->changeFlags() & QPinchGesture::ScaleFactorChanged) {
                 const QPointF c = viewport()->mapFromGlobal(pinch->centerPoint().toPoint());

@@ -4,6 +4,7 @@
 #include <QVariant>
 
 #include <memory>
+#include <vector>
 
 #include <poppler-qt6.h>
 
@@ -42,6 +43,27 @@ QImage renderPage(Poppler::Document *doc, const RenderReq &req, std::atomic<bool
     else if (img.format() != QImage::Format_RGB32)
         img = img.convertToFormat(QImage::Format_RGB32);
     return img;
+}
+
+// Yalnızca bu belgenin içindeki bir sayfaya giden bağlantılar; web adresleri vb. atlanır.
+QVector<PageLink> pageLinks(Poppler::Document *doc, int i)
+{
+    QVector<PageLink> out;
+    const auto page = pageAt(doc, i);
+    if (!page)
+        return out;
+    const auto links = page->links();
+    for (const auto &link : links) {
+        if (link->linkType() != Poppler::Link::Goto)
+            continue;
+        const auto *go = static_cast<const Poppler::LinkGoto *>(link.get());
+        const Poppler::LinkDestination dest = go->destination();
+        if (go->isExternal() || dest.pageNumber() < 1 || dest.pageNumber() > doc->numPages())
+            continue;
+        const double top = dest.isChangeTop() ? qBound(0.0, dest.top(), 1.0) : 0.0;
+        out.append({link->linkArea().normalized(), dest.pageNumber() - 1, top});
+    }
+    return out;
 }
 
 }  // namespace
@@ -101,6 +123,7 @@ void Renderer::run()
 {
     std::unique_ptr<Poppler::Document> doc;
     int docId = 0;
+    std::vector<bool> linksRead;  // sayfanın bağlantıları okundu mu
 
     for (;;) {
         QMutexLocker lock(&mutex_);
@@ -140,6 +163,7 @@ void Renderer::run()
             }
             doc = std::move(next);  // eski belge burada kapanır
             docId = id;
+            linksRead.assign(size_t(sizes.size()), false);
             QMetaObject::invokeMethod(this, [this, id, sizes] { emit opened(id, sizes); }, Qt::QueuedConnection);
             continue;
         }
@@ -157,8 +181,17 @@ void Renderer::run()
         busy_ = false;
         const bool aborted = abort_;
         lock.unlock();
-        if (!aborted && !img.isNull())
-            QMetaObject::invokeMethod(this, [this, id = docId, req, img] { emit rendered(id, req, img); },
-                                      Qt::QueuedConnection);
+        if (aborted || img.isNull())
+            continue;
+        QMetaObject::invokeMethod(this, [this, id = docId, req, img] { emit rendered(id, req, img); },
+                                  Qt::QueuedConnection);
+        // Görüntü gönderildikten sonra: bağlantılar sayfanın gelmesini geciktirmez.
+        if (req.kind != RenderReq::Thumb && !linksRead[size_t(req.page)]) {
+            linksRead[size_t(req.page)] = true;
+            const QVector<PageLink> links = pageLinks(doc.get(), req.page);
+            if (!links.isEmpty())
+                QMetaObject::invokeMethod(this, [this, id = docId, n = req.page, links] { emit linksFound(id, n, links); },
+                                          Qt::QueuedConnection);
+        }
     }
 }

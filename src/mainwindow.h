@@ -46,7 +46,7 @@ private:
     PageView *view_;
     ThumbView *thumbs_;
     QListWidget *recent_ = nullptr;
-    QAction *sideAct_, *prevAct_, *nextAct_;
+    QAction *sideAct_, *prevAct_, *nextAct_, *penAct_, *eraserAct_;
     QLineEdit *pageEntry_;
     QLabel *totalLabel_, *zoomLabel_;
     QTimer reqTimer_, saveTimer_;

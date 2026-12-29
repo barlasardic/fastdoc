@@ -42,7 +42,7 @@ jobs:
 
       - name: Derle (Release)
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DFASTDOC_BENCH=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DFASTDOC_BENCH=ON -DFASTDOC_TESTS=ON
           cmake --build build -j"$(nproc)"
 
       - name: Komut satırı seçenekleri
@@ -59,6 +59,11 @@ jobs:
           timeout 120 ./build/fastdoc-bench tests/sample.pdf | tee bench.txt
           grep -q '^pages 3$' bench.txt
           grep -q '^mem_end_kb' bench.txt
+
+      - name: Etkileşim testi (kalem, silgi, bağlantılar)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: timeout 120 ./build/fastdoc-test
 
       - name: .deb paketi
         if: matrix.package
