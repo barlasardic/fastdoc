@@ -121,14 +121,20 @@ private slots:
         QVERIFY(dark(box()) > 100);
         v_->setZoom(z);
         v_->verticalScrollBar()->setValue(0);
-        // Hızlı silme hareketi yalnızca üstünden geçtiği çizgiyi siler.
+        // Tek adımlık hızlı hareket de yol boyunca siler.
         QTest::keyClick(v_, Qt::Key_S);
         QTest::mousePress(v_->viewport(), Qt::LeftButton, {}, pt(200, 340));
         QTest::mouseMove(v_->viewport(), pt(200, 404));
         QTest::mouseRelease(v_->viewport(), Qt::LeftButton, {}, pt(200, 404));
-        const int one = dark(box());
-        QVERIFY(one > 100 && one < two * 0.7);
-        drag(pt(200, 440), pt(200, 410));
+        // Gerçek silgi gibi: değdiği yer silinir, aynı çizginin iki yanı ve alttaki çizgi kalır.
+        QCOMPARE(dark(QRect(pt(196, 395), pt(204, 405))), 0);
+        QVERIFY(dark(QRect(pt(100, 395), pt(180, 405))) > 50);
+        QVERIFY(dark(QRect(pt(220, 395), pt(300, 405))) > 50);
+        QVERIFY(dark(QRect(pt(196, 415), pt(204, 425))) > 5);
+        QVERIFY(dark(box()) < two);
+        // Çizgi boyunca ovalayınca geriye nokta bile kalmaz.
+        drag(pt(90, 400), pt(310, 400));
+        drag(pt(90, 420), pt(310, 420));
         QCOMPARE(dark(box()), 0);
         // Esc bırakır: bağlantılar yeniden çalışır.
         QTest::keyClick(v_, Qt::Key_Escape);

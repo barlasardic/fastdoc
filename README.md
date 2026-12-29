@@ -68,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/barlasardic/fastdoc/main/uninstall.
 | Zoom in / out | `+` / `-` buttons, `+` `-` keys, Ctrl+wheel, touch pinch |
 | Fit to width | Button or `0` |
 | Go to a chapter | Tap its line in the table of contents (if the PDF has links; web addresses are not opened) |
-| Pen / eraser | Buttons or `K` / `S`; press again or `Esc` to put it down. While active, a finger writes instead of scrolling. The eraser removes the whole stroke it touches |
+| Pen / eraser | Buttons or `K` / `S`; press again or `Esc` to put it down. While active, a finger writes instead of scrolling. The eraser removes only what it touches |
 | Open file | Button or Ctrl+O |
 
 ## Building (Release)

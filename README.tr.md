@@ -68,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/barlasardic/fastdoc/main/uninstall.
 | Yakınlaştır / uzaklaştır | `+` / `-` butonları, `+` `-` tuşları, Ctrl+tekerlek, dokunmatik pinch |
 | Genişliğe sığdır | Buton veya `0` |
 | Bölüme git | İçindekilerdeki satıra dokun (PDF'te bağlantı varsa; web adresleri açılmaz) |
-| Kalem / silgi | Butonlar veya `K` / `S`; bırakmak için yeniden bas ya da `Esc`. Açıkken parmak kaydırmaz, yazar. Silgi, değdiği çizgiyi bütünüyle siler |
+| Kalem / silgi | Butonlar veya `K` / `S`; bırakmak için yeniden bas ya da `Esc`. Açıkken parmak kaydırmaz, yazar. Silgi yalnızca değdiği yeri siler |
 | Aç | Buton veya Ctrl+O |
 
 ## Derleme (Release)

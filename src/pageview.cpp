@@ -3,12 +3,14 @@
 #include "common.h"
 #include "thumbview.h"
 
+#include <QCursor>
 #include <QGestureEvent>
 #include <QLineF>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPinchGesture>
+#include <QPolygonF>
 #include <QScrollBar>
 #include <QScroller>
 #include <QStyle>
@@ -22,13 +24,63 @@ using namespace fd;
 namespace {
 bool near(double a, double b) { return std::fabs(a - b) <= 1e-3 * b; }
 
-// p noktasının a-b doğru parçasına uzaklığı
-double segmentDist(QPointF p, QPointF a, QPointF b)
+// Çizginin, c merkezli r yarıçaplı dairenin dışında kalan parçaları.
+QVector<QVector<QPointF>> cutCircle(const QVector<QPointF> &pts, QPointF c, double r)
 {
-    const QPointF d = b - a;
-    const double len2 = QPointF::dotProduct(d, d);
-    const double t = len2 > 0 ? qBound(0.0, QPointF::dotProduct(p - a, d) / len2, 1.0) : 0.0;
-    return QLineF(p, a + t * d).length();
+    const auto inside = [&](QPointF p) { return QLineF(p, c).length() <= r; };
+    QVector<QVector<QPointF>> out;
+    QVector<QPointF> cur;
+    if (!inside(pts.first()))
+        cur.append(pts.first());
+    for (int i = 1; i < pts.size(); ++i) {
+        const QPointF a = pts[i - 1], d = pts[i] - a, m = a - c;
+        // |m + t*d| = r denkleminin kökleri: parçanın daireye girdiği ve çıktığı yer
+        const double A = QPointF::dotProduct(d, d), B = QPointF::dotProduct(m, d);
+        const double disc = B * B - A * (QPointF::dotProduct(m, m) - r * r);
+        if (A <= 0)
+            continue;
+        const double q = disc > 0 ? std::sqrt(disc) : 0, t0 = (-B - q) / A, t1 = (-B + q) / A;
+        if (disc <= 0 || t1 <= 0 || t0 >= 1) {
+            if (cur.isEmpty())
+                cur.append(a);
+            cur.append(pts[i]);
+            continue;
+        }
+        if (t0 > 0 && !cur.isEmpty())
+            cur.append(a + t0 * d);
+        if (!cur.isEmpty())
+            out.append(cur);
+        cur.clear();
+        if (t1 < 1)
+            cur = {a + t1 * d, pts[i]};
+    }
+    if (!cur.isEmpty())
+        out.append(cur);
+    return out;
+}
+
+double pathLength(const QVector<QPointF> &pts)
+{
+    double len = 0;
+    for (int i = 1; i < pts.size(); ++i)
+        len += QLineF(pts[i - 1], pts[i]).length();
+    return len;
+}
+
+// Silginin sildiği alanı gösteren daire imleç
+QCursor eraserCursor(double dpr)
+{
+    const int size = 2 * EraserRadius + 3;
+    QPixmap pm(QSize(size, size) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(90, 90, 90), 1.2));
+    p.setBrush(QColor(255, 255, 255, 150));
+    p.drawEllipse(QPointF(size / 2.0, size / 2.0), EraserRadius, EraserRadius);
+    p.end();
+    return QCursor(pm, size / 2, size / 2);
 }
 }  // namespace
 
@@ -454,7 +506,10 @@ void PageView::setTool(Tool t)
     tool_ = t;
     inkPage_ = -1;
     pressed_ = false;
-    viewport()->setCursor(t == NoTool ? Qt::ArrowCursor : Qt::CrossCursor);
+    if (t == Eraser)
+        viewport()->setCursor(eraserCursor(dpr()));
+    else
+        viewport()->setCursor(t == Pen ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 
 void PageView::addInk(QPointF pos)
@@ -485,27 +540,43 @@ void PageView::dropStroke(int page, int index)
 
 void PageView::eraseTo(QPointF pos)
 {
-    // Hızlı harekette arada kalan çizgiler atlanmasın diye yol boyunca ilerle.
+    // Hızlı harekette arada silinmemiş yer kalmasın diye yol boyunca sık adımlarla ilerle.
     const QLineF path(pressPos_, pos);
-    const int steps = std::max(1, int(std::ceil(path.length() / EraserRadius)));
+    const int steps = std::max(1, int(std::ceil(path.length() * 3 / EraserRadius)));
     const double reach = EraserRadius / zoom_ + PenWidth / 2;
     for (int k = 1; k <= steps; ++k) {
         const QPointF at = path.pointAt(double(k) / steps);
         const int page = pageAt(at);
-        const QVector<Stroke> list = ink_.value(page);  // paylaşımlı kopya: silerken geçerli kalır
-        if (list.isEmpty())
+        const auto it = ink_.find(page);
+        if (it == ink_.end())
             continue;
-        const QPointF pt = (at - pageRect(page).topLeft()) / zoom_;
-        for (int i = int(list.size()) - 1; i >= 0; --i) {
-            const Stroke &s = list[i];
-            if (!s.box.adjusted(-reach, -reach, reach, reach).contains(pt))
+        const QPointF c = (at - pageRect(page).topLeft()) / zoom_;
+        const QRectF area(c - QPointF(reach, reach), QSizeF(2 * reach, 2 * reach));
+        QVector<Stroke> pieces;
+        bool changed = false;
+        for (int i = int(it->size()) - 1; i >= 0; --i) {
+            if (!it->at(i).box.intersects(area))
                 continue;
-            bool hit = false;
-            for (int j = 0; j < s.pts.size() && !hit; ++j)
-                hit = segmentDist(pt, s.pts[std::max(0, j - 1)], s.pts[j]) <= reach;
-            if (hit)
-                dropStroke(page, i);
+            const QVector<QPointF> pts = it->at(i).pts;
+            const auto rest = cutCircle(pts, c, reach);
+            if (rest.size() == 1 && rest.first() == pts)
+                continue;  // yakınından geçti
+            changed = true;
+            it->removeAt(i);
+            for (const QVector<QPointF> &r : rest) {
+                if (pathLength(r) < PenWidth)
+                    continue;  // silgi tozu gibi noktalar kalmasın
+                const QRectF b = QPolygonF(r).boundingRect();
+                pieces.append({r, b.adjusted(-PenWidth, -PenWidth, PenWidth, PenWidth)});
+            }
         }
+        if (!changed)
+            continue;
+        *it += pieces;
+        if (it->isEmpty())
+            ink_.erase(it);
+        const double m = reach + 2 * PenWidth;  // atılan kısa parçalar dahil
+        viewport()->update(QRectF(at - QPointF(m, m) * zoom_, QSizeF(2 * m, 2 * m) * zoom_).toAlignedRect());
     }
     pressPos_ = pos;
 }
