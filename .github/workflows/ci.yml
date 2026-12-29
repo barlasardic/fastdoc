@@ -38,7 +38,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential cmake pkg-config qt6-base-dev libpoppler-qt6-dev dpkg-dev file
+            build-essential cmake pkg-config qt6-base-dev libpoppler-qt6-dev dpkg-dev file curl
 
       - name: Derle (Release)
         run: |

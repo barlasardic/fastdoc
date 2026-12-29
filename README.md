@@ -16,7 +16,8 @@ A very lightweight PDF viewer (C++17 + Qt Widgets + Poppler), built for smart bo
 - **Pen and eraser**: write on the page with a black pen (drawings are not saved, the PDF is not changed)
 - **Table of contents links**: tap a link inside the PDF to jump to that chapter
 - Pages are prepared on a background thread: **the window never freezes**, the next page is ready before you turn to it
-- Works fully offline, **0% CPU when idle**
+- **New version notice**: shown in the toolbar when a new version is out; nothing is installed on its own
+- Works without internet, **0% CPU when idle**
 
 ## Why
 
@@ -50,7 +51,7 @@ Options (`... | sh -s -- <option>`):
 | `fastdoc --version` | Print the version |
 | `fastdoc --help` | Print usage |
 
-The network is used only by `--update`; nothing is checked or downloaded at normal startup. If FastDoc was installed as a system package (`/usr/bin`), `--update` only reports the new version and asks you to update the package. Old Python installs move to the C++ version with `fastdoc --update`.
+The network is used only for the version check and `--update`: after startup, at most once a day, the version number on GitHub is read in the background (with `curl`). Without internet it is silently skipped. If FastDoc was installed as a system package (`/usr/bin`), `--update` only reports the new version and asks you to update the package. Old Python installs move to the C++ version with `fastdoc --update`.
 
 ## Uninstall
 
@@ -93,11 +94,11 @@ For installing on many boards (school IT, ETAP), build a `.deb` **on the oldest 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
-(cd build && cpack)                       # -> build/fastdoc_0.4.0_amd64.deb
-sudo apt install ./build/fastdoc_0.4.0_amd64.deb
+(cd build && cpack)                       # -> build/fastdoc_0.5.0_amd64.deb
+sudo apt install ./build/fastdoc_0.5.0_amd64.deb
 ```
 
-Ready-made packages: CI builds the `.deb` on Debian 12 (same packages as Pardus 23) for every push (Actions → artifact `fastdoc-deb`), and attaches it to the GitHub release for tags like `v0.4.0`.
+Ready-made packages: CI builds the `.deb` on Debian 12 (same packages as Pardus 23) for every push (Actions → artifact `fastdoc-deb`), and attaches it to the GitHub release for tags like `v0.5.0`.
 
 CPack fills the dependencies from the binary (`dpkg-shlibdeps`). The package installs `/usr/bin/fastdoc`, the menu entry and the icon. It does not change the default PDF viewer; run `fastdoc --set-default` per user if wanted.
 

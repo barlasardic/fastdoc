@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -138,6 +139,11 @@ MainWindow::MainWindow(const QString &stateFile)
     auto *spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     bar->addWidget(spacer);
+
+    updateAct_ = addButton(bar, {}, QString(), QStringLiteral("Nasıl güncelleneceğini göster"));
+    bar->widgetForAction(updateAct_)->setStyleSheet(
+        QStringLiteral("QToolButton { color: white; background: #3380e6; border: none; border-radius: 4px; padding: 4px 8px; }"));
+    updateAct_->setVisible(false);
 
     QAction *zoomOut = addButton(bar, themed({"zoom-out-symbolic", "zoom-out"}, st), QStringLiteral("−"),
                                  QStringLiteral("Uzaklaştır (-)"));
@@ -357,6 +363,25 @@ void MainWindow::showRecent()
     connect(list, &QListWidget::itemClicked, this, [this, list](const QListWidgetItem *item) {
         if (qAbs(list->verticalScrollBar()->value() - list->property("pressedAt").toInt()) <= 12)
             openRecent(item);
+    });
+}
+
+void MainWindow::showUpdate(const QString &version)
+{
+    updateAct_->setText(QStringLiteral("Yeni sürüm: %1").arg(version));
+    updateAct_->setVisible(true);
+    updateAct_->disconnect(this);
+    connect(updateAct_, &QAction::triggered, this, [this, version] {
+        // Ev klasörüne kurulu değilse sistem paketidir (.deb).
+        const bool user = QCoreApplication::applicationFilePath().startsWith(QDir::homePath() + QLatin1Char('/'));
+        QMessageBox box(QMessageBox::Information, QStringLiteral("Yeni sürüm"),
+                        QStringLiteral("FastDoc %1 çıktı (sizdeki: %2).").arg(version, QStringLiteral(FASTDOC_VERSION)),
+                        QMessageBox::Ok, this);
+        box.setInformativeText(user ? QStringLiteral("Güncellemek için uçbirimde şunu çalıştırın:\n\nfastdoc --update")
+                                    : QStringLiteral("Güncellemek için yeni .deb paketini kurun:\n\n"
+                                                     "github.com/barlasardic/fastdoc/releases"));
+        box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+        box.exec();
     });
 }
 

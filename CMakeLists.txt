@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.13)
-project(fastdoc VERSION 0.4.0 LANGUAGES CXX)
+project(fastdoc VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,8 +19,8 @@ pkg_check_modules(POPPLER REQUIRED IMPORTED_TARGET poppler-qt6)
 message(STATUS "FastDoc: Qt ${Qt6_VERSION}, poppler-qt6 ${POPPLER_VERSION}")
 
 add_library(fastdoc_core STATIC
-  src/renderer.cpp src/pageview.cpp src/thumbview.cpp src/mainwindow.cpp
-  src/renderer.h src/pageview.h src/thumbview.h src/mainwindow.h src/common.h)
+  src/renderer.cpp src/pageview.cpp src/thumbview.cpp src/mainwindow.cpp src/update.cpp
+  src/renderer.h src/pageview.h src/thumbview.h src/mainwindow.h src/update.h src/common.h)
 target_include_directories(fastdoc_core PUBLIC src)
 target_link_libraries(fastdoc_core PUBLIC Qt6::Widgets PkgConfig::POPPLER)
 target_compile_definitions(fastdoc_core PUBLIC
@@ -59,6 +59,7 @@ set(CPACK_PACKAGE_CONTACT "FastDoc <https://github.com/barlasardic/fastdoc>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Akıllı tahtalar için hafif PDF görüntüleyici")
 set(CPACK_DEBIAN_PACKAGE_SECTION graphics)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS curl)  # yeni sürüm kontrolü
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_STRIP_FILES ON)
 include(CPack)

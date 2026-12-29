@@ -16,7 +16,8 @@
 - **Kalem ve silgi**: sayfanın üstüne siyah kalemle yazılır (çizimler kaydedilmez, PDF değişmez)
 - **İçindekiler bağlantıları**: PDF'in içindeki bağlantılara dokununca o bölüme gider
 - Sayfalar arka planda hazırlanır: **pencere donmaz**, sonraki sayfa siz geçmeden hazır olur
-- Tamamen çevrimdışı çalışır, **boştayken CPU kullanmaz**
+- **Yeni sürüm uyarısı**: yeni sürüm çıkınca araç çubuğunda gösterir, kendiliğinden bir şey kurmaz
+- İnternetsiz çalışır, **boştayken CPU kullanmaz**
 
 ## Neden
 
@@ -50,7 +51,7 @@ Seçenekler (`... | sh -s -- <seçenek>`):
 | `fastdoc --version` | Sürümü göster |
 | `fastdoc --help` | Kullanımı göster |
 
-Ağ yalnızca `--update` ile kullanılır; normal açılışta hiçbir şey kontrol edilmez ya da indirilmez. FastDoc sistem paketi olarak kurulduysa (`/usr/bin`), `--update` yalnızca yeni sürümü bildirir ve paketi güncellemenizi ister. Eski Python kurulumları `fastdoc --update` ile C++ sürümüne geçer.
+Ağ yalnızca sürüm kontrolü ve `--update` için kullanılır: uygulama açıldıktan sonra günde en fazla bir kez arka planda GitHub'daki sürüm numarasına bakılır (`curl` ile). İnternet yoksa sessizce geçilir. FastDoc sistem paketi olarak kurulduysa (`/usr/bin`), `--update` yalnızca yeni sürümü bildirir ve paketi güncellemenizi ister. Eski Python kurulumları `fastdoc --update` ile C++ sürümüne geçer.
 
 ## Kaldırma
 
@@ -93,11 +94,11 @@ Gereksinimler: CMake ≥ 3.13, C++17 derleyici, Qt ≥ 6.4 (Widgets), poppler-qt
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
-(cd build && cpack)                       # -> build/fastdoc_0.4.0_amd64.deb
-sudo apt install ./build/fastdoc_0.4.0_amd64.deb
+(cd build && cpack)                       # -> build/fastdoc_0.5.0_amd64.deb
+sudo apt install ./build/fastdoc_0.5.0_amd64.deb
 ```
 
-Hazır paket: CI her push'ta `.deb` paketini Debian 12'de (Pardus 23 ile aynı paketler) üretir (Actions → `fastdoc-deb` çıktısı); `v0.4.0` gibi etiketlerde paketi GitHub sürümüne ekler.
+Hazır paket: CI her push'ta `.deb` paketini Debian 12'de (Pardus 23 ile aynı paketler) üretir (Actions → `fastdoc-deb` çıktısı); `v0.5.0` gibi etiketlerde paketi GitHub sürümüne ekler.
 
 CPack, bağımlılıkları ikili dosyadan çıkarır (`dpkg-shlibdeps`). Paket `/usr/bin/fastdoc`, menü girişi ve simgeyi kurar. Varsayılan PDF uygulamasını değiştirmez; istenirse her kullanıcı `fastdoc --set-default` çalıştırabilir.
 

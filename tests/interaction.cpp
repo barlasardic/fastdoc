@@ -3,9 +3,14 @@
 #include "common.h"
 #include "mainwindow.h"
 #include "pageview.h"
+#include "update.h"
 
+#include <QAction>
 #include <QApplication>
+#include <QFile>
+#include <QProcess>
 #include <QScrollBar>
+#include <QTemporaryDir>
 #include <QTest>
 
 class Interaction : public QObject
@@ -169,6 +174,47 @@ private slots:
         v_->setZoom(z);
         v_->verticalScrollBar()->setValue(0);
         QCOMPARE(dark(box()), 0);
+    }
+    void updateNotice()
+    {
+        QVERIFY(update::newer("0.10.0", "0.9.9") && !update::newer("0.5.0", "0.5.0") && !update::newer("", "0.5.0"));
+        // Uzak depo yerine yerel klasör (curl file:// okuyabilir).
+        QTemporaryDir dir;
+        const QString state = dir.filePath("state.ini");
+        const auto publish = [&](const char *version) {
+            QFile f(dir.filePath("CMakeLists.txt"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("project(fastdoc VERSION ") + version + " LANGUAGES CXX)\n");
+        };
+        QStringList found;
+        const auto check = [&] { update::check(w_, state, [&](const QString &v) { found.append(v); }); };
+        const auto idle = [&] { return w_->findChildren<QProcess *>().isEmpty(); };
+
+        qputenv("FASTDOC_RAW", "file:///olmayan-klasor");  // ağ yok: uyarı da kayıt da yok
+        check();
+        QTRY_VERIFY(idle());
+        QVERIFY(found.isEmpty() && !QFile::exists(state));
+
+        qputenv("FASTDOC_RAW", "file://" + dir.path().toUtf8());
+        publish("99.1.0");
+        check();
+        QTRY_COMPARE(found, QStringList{"99.1.0"});
+        QTRY_VERIFY(idle());
+        publish("99.2.0");  // aynı gün yeniden ağa çıkılmaz, bilinen sürüm gösterilir
+        check();
+        QCOMPARE(found, (QStringList{"99.1.0", "99.1.0"}));
+        QVERIFY(idle());
+        qunsetenv("FASTDOC_RAW");
+
+        const auto shown = [&] {
+            for (const QAction *a : w_->findChildren<QAction *>())
+                if (a->isVisible() && a->text().contains("99.1.0"))
+                    return true;
+            return false;
+        };
+        QVERIFY(!shown());
+        w_->showUpdate("99.1.0");
+        QVERIFY(shown());
     }
     void newDocumentClearsInk()
     {
