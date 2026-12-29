@@ -37,6 +37,13 @@ struct RenderReq {
     }
 };
 
+// Belge içi bağlantı (ör. içindekiler satırı). Koordinatlar sayfanın oranı (0..1).
+struct PageLink {
+    QRectF area;
+    int page;    // hedef sayfa (0'dan başlar)
+    double top;  // hedefin sayfadaki yüksekliği
+};
+
 class Renderer : public QObject
 {
     Q_OBJECT
@@ -53,6 +60,8 @@ signals:
     void opened(int docId, const QVector<QSizeF> &sizes);
     void failed(int docId, const QString &message);
     void rendered(int docId, const RenderReq &req, const QImage &image);
+    // Sayfa ilk kez hazırlandığında, içinde bağlantı varsa bir kez gönderilir.
+    void linksFound(int docId, int page, const QVector<PageLink> &links);
 
 private:
     void run();

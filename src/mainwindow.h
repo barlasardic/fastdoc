@@ -23,6 +23,8 @@ public:
     void openFile(const QString &path);
     // Belgesiz açılışta son açılan PDF'lerin listesi; belge açılınca silinir.
     void showRecent();
+    // Araç çubuğunda yeni sürüm uyarısı; dersi bölmemek için pencere açmaz.
+    void showUpdate(const QString &version);
     PageView *view() const { return view_; }
     Renderer *renderer() const { return renderer_; }
 
@@ -46,7 +48,7 @@ private:
     PageView *view_;
     ThumbView *thumbs_;
     QListWidget *recent_ = nullptr;
-    QAction *sideAct_, *prevAct_, *nextAct_;
+    QAction *sideAct_, *prevAct_, *nextAct_, *penAct_, *eraserAct_, *updateAct_;
     QLineEdit *pageEntry_;
     QLabel *totalLabel_, *zoomLabel_;
     QTimer reqTimer_, saveTimer_;

@@ -1,20 +1,19 @@
 #include "common.h"
 #include "mainwindow.h"
+#include "update.h"
 
 #include <QApplication>
 #include <QDir>
 #include <QIcon>
 #include <QProcess>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTemporaryFile>
+#include <QTimer>
 
 #include <cstdio>
 
 namespace {
-
-const char *const RawUrl = "https://raw.githubusercontent.com/barlasardic/fastdoc/main";
 
 void usage(FILE *out)
 {
@@ -46,33 +45,20 @@ bool fetch(const QString &url, QByteArray *out)
     return true;
 }
 
-bool newer(const QString &remote, const QString &local)
-{
-    const QStringList a = remote.split('.'), b = local.split('.');
-    for (int i = 0; i < std::max(a.size(), b.size()); ++i) {
-        const int x = a.value(i).toInt(), y = b.value(i).toInt();
-        if (x != y)
-            return x > y;
-    }
-    return false;
-}
-
 // GitHub'daki sürüme bakar; yenisi varsa kurulum betiğini çalıştırır.
-// Ağ yalnızca bu komutta kullanılır, normal açılışta hiçbir şey indirilmez.
+// Normal açılışta yalnızca sürüm numarasına bakılır (update.h), hiçbir şey kurulmaz.
 int selfUpdate()
 {
-    const QString raw = qEnvironmentVariable("FASTDOC_RAW", QString::fromLatin1(RawUrl));
+    const QString raw = update::rawUrl();
     QByteArray cmake;
     if (!fetch(raw + QStringLiteral("/CMakeLists.txt"), &cmake))
         return 1;
-    const auto m = QRegularExpression(QStringLiteral(R"(project\s*\(\s*fastdoc\s+VERSION\s+([0-9.]+))"))
-                       .match(QString::fromUtf8(cmake));
-    if (!m.hasMatch()) {
+    const QString remote = update::parseVersion(cmake), local = QStringLiteral(FASTDOC_VERSION);
+    if (remote.isEmpty()) {
         std::fprintf(stderr, "Uzaktaki sürüm okunamadı.\n");
         return 1;
     }
-    const QString remote = m.captured(1), local = QStringLiteral(FASTDOC_VERSION);
-    if (!newer(remote, local)) {
+    if (!update::newer(remote, local)) {
         std::printf("FastDoc güncel (%s).\n", FASTDOC_VERSION);
         return 0;
     }
@@ -143,13 +129,18 @@ int main(int argc, char **argv)
     QApplication::setDesktopFileName(QStringLiteral("fastdoc"));
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("fastdoc")));
 
-    MainWindow win(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                   + QStringLiteral("/fastdoc/recent.ini"));
+    const QString stateFile = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                              + QStringLiteral("/fastdoc/recent.ini");
+    MainWindow win(stateFile);
     const QStringList args = QApplication::arguments();
     if (args.size() > 1)
         win.openFile(args.at(1));  // pencere açılırken belge arka planda yüklenir
     else
         win.showRecent();
     win.show();
+    // İlk sayfa göründükten sonra; açılışı yavaşlatmaz.
+    QTimer::singleShot(2000, &win, [&win, stateFile] {
+        update::check(&win, stateFile, [&win](const QString &v) { win.showUpdate(v); });
+    });
     return app.exec();
 }

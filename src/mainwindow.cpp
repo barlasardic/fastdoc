@@ -5,7 +5,9 @@
 #include "thumbview.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -16,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QScrollBar>
 #include <QSettings>
 #include <QStyle>
@@ -51,6 +54,32 @@ QAction *addButton(QToolBar *bar, const QIcon &icon, const QString &text, const 
             b->setToolButtonStyle(Qt::ToolButtonTextOnly);
     }
     return a;
+}
+
+// Kalem ve silgi simgeleri burada çizilir: silgi çoğu simge temasında yok.
+QIcon toolIcon(bool eraser, const QWidget *w)
+{
+    const double d = w->devicePixelRatioF();
+    QPixmap pm(QSize(24, 24) * d);
+    pm.setDevicePixelRatio(d);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor ink = w->palette().color(QPalette::ButtonText);
+    p.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (eraser)
+        p.drawLine(QPointF(10, 21), QPointF(21, 21));
+    p.translate(12, 12);
+    p.rotate(45);
+    if (eraser) {
+        p.drawRoundedRect(QRectF(-4, -9, 8, 17), 1.5, 1.5);
+        p.fillRect(QRectF(-4, 2, 8, 6), ink);
+    } else {
+        p.drawPolygon(QPolygonF({{-2.5, -10}, {2.5, -10}, {2.5, 5}, {0, 11}, {-2.5, 5}}));
+        p.setBrush(ink);
+        p.drawPolygon(QPolygonF({{-1.2, 8}, {1.2, 8}, {0, 11}}));
+    }
+    return QIcon(pm);
 }
 
 // Kalınan yerler: en yeni başta, her öğe "sayfa konum yol".
@@ -94,9 +123,27 @@ MainWindow::MainWindow(const QString &stateFile)
     nextAct_ = addButton(bar, themed({"go-next-symbolic", "go-next"}, st, QStyle::SP_ArrowForward),
                          QStringLiteral("▶"), QStringLiteral("Sonraki sayfa"));
 
+    bar->addSeparator();
+    penAct_ = addButton(bar, toolIcon(false, this), QStringLiteral("Kalem"), QStringLiteral("Kalem (K)"));
+    eraserAct_ = addButton(bar, toolIcon(true, this), QStringLiteral("Silgi"), QStringLiteral("Silgi (S)"));
+    auto *tools = new QActionGroup(this);
+    tools->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);  // yeniden basınca bırakılır
+    for (QAction *a : {penAct_, eraserAct_}) {
+        a->setCheckable(true);
+        tools->addAction(a);
+    }
+    connect(tools, &QActionGroup::triggered, this, [this] {
+        view_->setTool(penAct_->isChecked() ? PageView::Pen : eraserAct_->isChecked() ? PageView::Eraser : PageView::NoTool);
+    });
+
     auto *spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     bar->addWidget(spacer);
+
+    updateAct_ = addButton(bar, {}, QString(), QStringLiteral("Nasıl güncelleneceğini göster"));
+    bar->widgetForAction(updateAct_)->setStyleSheet(
+        QStringLiteral("QToolButton { color: white; background: #3380e6; border: none; border-radius: 4px; padding: 4px 8px; }"));
+    updateAct_->setVisible(false);
 
     QAction *zoomOut = addButton(bar, themed({"zoom-out-symbolic", "zoom-out"}, st), QStringLiteral("−"),
                                  QStringLiteral("Uzaklaştır (-)"));
@@ -175,6 +222,10 @@ MainWindow::MainWindow(const QString &stateFile)
             thumbs_->addImage(req, img);
         else
             view_->addResult(req, img);
+    });
+    connect(renderer_, &Renderer::linksFound, this, [this](int id, int page, const QVector<PageLink> &links) {
+        if (id == shownId_)
+            view_->addLinks(page, links);
     });
 
     onPage(0);
@@ -315,6 +366,25 @@ void MainWindow::showRecent()
     });
 }
 
+void MainWindow::showUpdate(const QString &version)
+{
+    updateAct_->setText(QStringLiteral("Yeni sürüm: %1").arg(version));
+    updateAct_->setVisible(true);
+    updateAct_->disconnect(this);
+    connect(updateAct_, &QAction::triggered, this, [this, version] {
+        // Ev klasörüne kurulu değilse sistem paketidir (.deb).
+        const bool user = QCoreApplication::applicationFilePath().startsWith(QDir::homePath() + QLatin1Char('/'));
+        QMessageBox box(QMessageBox::Information, QStringLiteral("Yeni sürüm"),
+                        QStringLiteral("FastDoc %1 çıktı (sizdeki: %2).").arg(version, QStringLiteral(FASTDOC_VERSION)),
+                        QMessageBox::Ok, this);
+        box.setInformativeText(user ? QStringLiteral("Güncellemek için uçbirimde şunu çalıştırın:\n\nfastdoc --update")
+                                    : QStringLiteral("Güncellemek için yeni .deb paketini kurun:\n\n"
+                                                     "github.com/barlasardic/fastdoc/releases"));
+        box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+        box.exec();
+    });
+}
+
 void MainWindow::openRecent(const QListWidgetItem *item)
 {
     const QString path = item ? item->data(Qt::UserRole).toString() : QString();
@@ -363,6 +433,14 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
         openRecent(recent_->currentItem());
     else if (k == Qt::Key_F9)
         sideAct_->toggle();
+    else if (k == Qt::Key_K)
+        penAct_->trigger();
+    else if (k == Qt::Key_S)
+        eraserAct_->trigger();
+    else if (k == Qt::Key_Escape && penAct_->isChecked())
+        penAct_->trigger();
+    else if (k == Qt::Key_Escape && eraserAct_->isChecked())
+        eraserAct_->trigger();
     else if (k == Qt::Key_Plus || k == Qt::Key_Equal)
         zoomBy(ZoomStep);
     else if (k == Qt::Key_Minus)
